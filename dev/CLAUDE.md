@@ -6,6 +6,7 @@
 - リポジトリの**一番上には利用者が使うものだけ**を置く（README.md / CHANGELOG.md / IdeaBoard.html / docs/ / .github/）。開発用のものはすべて `dev/` の中。npm のコマンドも `dev/` で実行する
 - `dev/src/IdeaBoard.jsx` : アプリ本体（単一コンポーネント）。保存はlocalStorage
 - `dev/electron/main.cjs` : Electronメインプロセス
+- `dev/electron/widget.cjs` : ウィジェット表示（設定 widget-config.json・位置の直し方・固定の仕方）。依存 `koffi`（デスクトップ固定で Windows の命令を呼ぶ）
 - `dev/public/` : PWA用（manifest / sw.js / アイコン）
 - `npm run start` : デスクトップアプリ起動 / `npm run dist` : Windowsポータブルexe作成
 - `npm run dev` / `npm run build` : ブラウザ・PWA用（iPad手順は docs/IPAD.md）
@@ -119,7 +120,7 @@
 - クラウド設定の保存: loadCloudConf/saveCloudConf に加えて loadCloudDraft/saveCloudDraft（入力途中の控え）を用意。**読み込みは他の初期化処理と分けた独立の useEffect** で行う（まとめて読むと、途中で例外が出たときに設定だけ復元されない事故になる）。saveCloudConf は保存可否を返し、失敗時はその旨を画面に出す
 - 注意: Safari で開いた場合とホーム画面アプリとして開いた場合で、保存先が別になることがある。設定は開き方ごとに1回ずつ必要になる場合がある（「設定をコピー」「設定を貼り付け」で移せる）
 - スマホ版の「まとめ先」(AREAS_KEY): 付箋ごとに指定できる区分。名前と色を持ち、送信時に area / areaColor として渡す。PC側の placeIncoming は **area を最優先**（無ければタグのカテゴリ）でグループ化し、その色で領域(zone)を作る
-- 版管理: src/version.js の APP_VERSION と package.json の version を**必ず両方**更新し、CHANGELOG.md に1行足す。**そのあと `npm run single` で一番上の IdeaBoard.html を作り直す**（古いままだと `npm run check` が止める）。README の版表示も合わせる。現在 6.28.1。設定画面（PC）と⚙（スマホ）に表示される
+- 版管理: src/version.js の APP_VERSION と package.json の version を**必ず両方**更新し、CHANGELOG.md に1行足す。**そのあと `npm run single` で一番上の IdeaBoard.html を作り直す**（古いままだと `npm run check` が止める）。README の版表示も合わせる。現在 6.29.0。設定画面（PC）と⚙（スマホ）に表示される
 - スマホ版の一覧: チェックで選択 → 共有・CSV出力・削除・PCへ送信は「選んだものだけ」（未選択なら全部）。↑↓で並び替えでき、**その順番のままPCに取り込まれる**（items は上から古い順で保持し、追加は末尾に足す）
 - スマホ版の「データでコピー」は廃止し CSV 出力に置き換え（BOM付き・引用符エスケープ。navigator.share のファイル共有を優先、不可ならダウンロード、それも不可ならコピー）
 - **ホーム画面アプリ（standalone）ではクラウド同期を出さない**: iOSのPWAは設定を保持できないことがあるため。判定は display-mode:standalone / navigator.standalone。CSVや共有での受け渡しを案内する
@@ -329,6 +330,21 @@
   - 「新しい版があることを知らせて、押したら読み込み直す」は web.dev / Workbox が勧める一般的な形
 - 変更箇所のスクリーンショットを報告に添える決まりを追加（上の「設定画面」の節）。`mobile-update.mjs` のサーバーと「次の版」作りは `pages.mjs` に切り出した
 - 試験: 実ブラウザ `mobile-update.mjs`（GitHub Pages と同じ max-age=600 で返すサーバー。今の dist から版の文字とファイル名だけ変えた「次の版」を作って公開し直し、開き直さずに知らせが出る・直している間は出ない・切り替えで新しい版になり書きかけが残る・切り替え後に電波なしで開ける、を確認）。**6.4.0 の build にかけると知らせが出ず NG になる**ことも確認
+
+## 6.29.0 での変更
+- **ウィジェット表示**（ユーザー要望「常に Windows のデスクトップ上に表示させたい。ウィジェット的に」。表示方式は「最前面とデスクトップ固定の切り替え」、中身は「今のボードを原寸で。ウィンドウの大きさは自由」、ウィジェットからふつうの画面へ戻れること、をユーザーが選択。見た目の案はデザインのキャンバスで先に合意）
+  - **ウィンドウはいつも1枚**: 入れ替えは、今のウィンドウを閉じ、その 'closed' で次のウィンドウを開く（main.cjs の `switching`）。2枚同時に開くと、2つの画面が同じ localStorage に書いて互いの変更を消すため。`switching` の間は `window-all-closed` でアプリを終えない
+  - ウィジェットは `frame:false`・`maximizable:false`・最小 240×160。ページは `index.html?widget=1`（`&vx=&vy=` で見ていた場所）。`IS_WIDGET` は **query と `ideaboardBridge.widgetSwitch` の両方**があるときだけ（ブラウザで `?widget=1` を付けてもふつうの画面）
+  - 画面（IdeaBoard.jsx）: ツールバーとボードタブの代わりに `renderWidgetBar()`（`data-widgetbar` は `-webkit-app-region: drag`、ボタンは no-drag）。拡大率は 1 で出し、**保存する index の zoom は `savedZoomRef`（ふつうの画面の値）のまま**。起動時のプロジェクト選択は出さない。幅 360 未満（`WIDGET_NARROW`）はボタンを絵だけに
+  - 入れ替え・閉じる前に `flushBeforeLeave`: 入力欄を blur → 60ms 待つ → 保存の予約（0.8秒）を待たずに `saveNowRef` で保存 → 同期フォルダが有効なら書き込む。保存の useEffect は `doSave` を切り出して `saveNowRef` に入れた
+  - 設定 `userData/widget-config.json` = `{kind, pin, widgetBounds, normalBounds, normalMaximized}`。読むときは `sanitizeConf` で使える値だけ。`fitBounds`: 上の帯（高さ 24）が幅 80px 以上どこかの画面に入っていればそのまま（大きさは画面と最小に合わせる）、入っていなければ主の画面の右上 520×480（`defaultWidgetBounds`。小さい画面でもはみ出さない）
+  - **デスクトップ固定（Windows）は koffi で Windows の命令を呼ぶ**。electget と同じ3手（持ち主を `SHELLDLL_DefView` にする → `SetWindowPos(HWND_BOTTOM)` → `WM_WINDOWPOSCHANGING` で `WINDOWPOS.flags` に `SWP_NOZORDER` を足す）を自前で書いた。electget を使わない理由: 依存の ffi-napi が Electron 21 以降で動かない／64ビットで flags の位置を取り違えている（x64 は 32 バイト目。`koffi.offsetof` で求める）。lParam の先は `RtlMoveMemory` でアドレスから読み書きする。`SHELLDLL_DefView` は Progman の中、無ければ WorkerW の中を探す
+  - 失敗したら `{pin:"none", error}` を返し、帯の下に理由（`data-pinerror`）を出す。Windows 以外ではデスクトップ固定の項目を出さない（`canDesktop`）
+  - **帯のダブルクリック**: drag の場所はページにマウスの出来事が届かない。Windows はメインで `WM_NCLBUTTONDBLCLK`（0xA3）を `hookWindowMessage` で受け、"widget:request" をページに送る。**Mac には同じ手段が無い**ので「ふつうの画面」ボタンだけ
+  - **koffi の .node は asar の外に出す**（package.json `build.asarUnpack: ["**/*.node"]`）。koffi にはネイティブ部品の目印（binding.gyp）が無く、electron-builder が自動では外に出さない。Linux の `electron-builder --linux dir` で作ったアプリの中から koffi を読んで libc の関数を呼べることを確かめた。Windows 用の部品（`@koromix/koffi-win32-x64` 等）は optionalDependencies として package-lock に入っている
+  - 既知: Linux の Electron は `maximizable` を持たない（`isMaximizable()` は常に true）
+  - 試験: 単体 `widget.test.mjs`（設定の無害化・2枚の画面（1920×1040 と右に 1280×1000）での位置の直し方・ファイル・Windows 以外の固定の仕方）、e2e `widget`（偽の bridge で、帯・ツールバーが無い・100%（幅 260）だが保存は 80% のまま・固定のメニュー・理由の表示・入れ替え前の保存・vx/vy・メインからの求め・狭い幅・Mac は2つ・ふつうの画面のボタン・bridge が無いブラウザ）、e2e `electron-widget`（本物の Electron。入れ替え・1枚・右上 520×480・書いた直後の文字が残る・固定・位置と大きさを覚える・閉じて開き直すとウィジェット。Linux は画面が無ければ飛ばすので `xvfb-run` で流す）。e2e `widget` は 6.28.1 で NG になることを確かめた
+  - **この環境（Linux）で確かめられないこと**: デスクトップ固定の実際の重なり方・Win+D・固定中のキー入力・帯のダブルクリック。Windows の実機で確かめること
 
 ## 6.28.1 での変更
 - **書き出した HTML の見出しの帯が途中で切れていた**（ユーザー報告）: `body` が画面の幅のままで、帯（`.ib-head`、sticky）もその幅だった。ボードが画面より広いと、横に送ったとき帯の背景が切れていた（幅 900 の画面で、ページ 1560・帯 900 を再現）
