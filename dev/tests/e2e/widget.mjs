@@ -83,10 +83,16 @@ const START = "開くプロジェクトを選んでください";
   const r2 = await rect(pg, '[data-note="n2"]');
   near("1) n1 と n2 の間も原寸（360px）", r2 && r1 ? r2.x - r1.x : null, 360);
   eq("1) 帯は高さ 38px・ボードは帯の下から", [(await rect(pg, "[data-widgetbar]"))?.h, (r1?.y || 0) > 38], [38, true]);
-  eq("1) 帯はウィンドウをつかむ所・ボタンはつかまない", await pg.evaluate(() => [
-    getComputedStyle(document.querySelector("[data-widgetbar]")).webkitAppRegion || getComputedStyle(document.querySelector("[data-widgetbar]")).getPropertyValue("-webkit-app-region"),
+  // 7.0.1: ウィンドウをつかめるのは帯の印（⠿）だけ（ユーザー指定）。帯のほかの所・ボタンはつかまない
+  eq("1) つかめるのは帯の印だけ・帯のほかの所とボタンはつかまない", await pg.evaluate(() => [
+    getComputedStyle(document.querySelector("[data-widgetgrip]")).getPropertyValue("-webkit-app-region"),
+    getComputedStyle(document.querySelector("[data-widgetbar]")).getPropertyValue("-webkit-app-region"),
+    getComputedStyle(document.querySelector("[data-widgetname]")).getPropertyValue("-webkit-app-region"),
     getComputedStyle(document.querySelector("[data-widgetnormal]")).getPropertyValue("-webkit-app-region"),
-  ]), ["drag", "no-drag"]);
+  ]), ["drag", "none", "none", "no-drag"]);
+  const grip = await rect(pg, "[data-widgetgrip]");
+  eq("1) 印のつかめる所は、左端から幅 24px・帯の高さいっぱい", grip ? [grip.x, grip.y, grip.w, grip.h] : null, [0, 0, 24, 38]);
+  eq("1) 見た目は前と同じ（印は左から 10px、名前は 28px）", [(await rect(pg, "[data-widgetgrip] svg"))?.x, (await rect(pg, "[data-widgetname]"))?.x], [10, 28]);
   // 7.0.1: 盤面の入力欄・ボタンには no-drag を付けない。付けると、帯の下へスクロールして隠れた付箋が
   // 見えないまま帯に「つかめない穴」をあけ、ウィンドウを動かせなくなる（Electron は切り取りを無視して数える）
   const region = (sel) => pg.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => getComputedStyle(e).getPropertyValue("-webkit-app-region")), sel);
@@ -148,6 +154,17 @@ const START = "開くプロジェクトを選んでください";
   const sw = await o2.pg.evaluate(() => window.__calls.find((c) => c[0] === "switch"));
   eq("2) メインからの頼み（帯のダブルクリック）でも切り替える・見ていた場所を渡す", sw ? [sw[1], Math.round(sw[2].wx), Math.round(sw[2].wy)] : null, ["normal", 300, 200]);
   await o2.ctx.close();
+
+  // 7.0.1: 帯が drag でなくなったので、印以外の帯のダブルクリックはページで受けてふつうの画面へ戻る
+  const o4 = await open({ query: "?widget=1" });
+  await o4.pg.locator("[data-pinbtn]").dblclick();
+  await o4.pg.waitForTimeout(300);
+  eq("2) 固定のボタンのダブルクリックでは戻らない", (await calls(o4.pg)).filter((c) => c[0] === "switch").length, 0);
+  await o4.pg.keyboard.press("Escape");
+  await o4.pg.locator("[data-widgetname]").dblclick();
+  await o4.pg.waitForTimeout(400);
+  eq("2) 帯の名前のダブルクリックで、ふつうの画面へ戻るよう頼む", (await calls(o4.pg)).filter((c) => c[0] === "switch").map((c) => c[1]), ["normal"]);
+  await o4.ctx.close();
 
   const o3 = await open({ query: "?widget=1" });
   await o3.pg.locator('[data-note="n1"] textarea').first().fill("一 閉じる直前");

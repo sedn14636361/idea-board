@@ -337,6 +337,10 @@
   - 直し方: no-drag は `[data-widgetbar]` の中のボタン・入力欄だけにした。盤面の物は app-region を持たない（drag の場所に重ならないので no-drag は要らない）。**盤面の物に no-drag を付け直さないこと**
   - 確かめ方: 本物の Electron で、付箋を 49 枚並べて盤面をスクロールし、帯の上の点に `WM_NCHITTEST`（0x84）を送って HTCAPTION（2）かを数えた。帯の左 60% の 48 点のうち、直す前は 46 点がつかめず、直したあとは 0 点。右のボタンの上だけが HTCLIENT（1）
   - 試験: e2e `widget` に「盤面の入力欄・ボタンが no-drag でない」「帯のボタンはどれも no-drag」を足した。7.0.0 の build では NG になることを確かめた
+  - **つかめるのは帯の印（⠿。`data-widgetgrip`）だけ**（ユーザー指定「ドラッグの印を付けている意味がないので、印にだけ動く判定を」）。帯（`data-widgetbar`）は drag をやめ、印を包む div（左端から幅 24px・高さ 38px）だけを `-webkit-app-region: drag` にした。見た目は前と同じ（印は左から 10px、名前は 28px。印の右の余白 4px は marginRight で打ち消す）
+    - 帯がページのマウスの出来事を受けるようになったので、**印以外の帯のダブルクリックはページの onDoubleClick でふつうの画面へ戻す**（ボタン・固定のメニューの上は除く）。印の上は drag の場所なのでページに届かず、Windows はこれまでどおりメインの `WM_NCLBUTTONDBLCLK` で受ける。Mac でも印以外の帯のダブルクリックで戻れるようになった
+    - 本物の Electron（Windows）で `WM_NCHITTEST` を当て、HTCAPTION は印の場所だけ・帯のほかの所とボタンは HTCLIENT になることを確かめた（盤面をスクロールして付箋を帯の下に入れた状態で）
+    - e2e `widget`: 印は drag・帯と名前は none・ボタンは no-drag／印は (0,0) 24×38／印 x=10・名前 x=28／固定のボタンのダブルクリックでは戻らない・名前のダブルクリックで戻る
   - **試験の保存先（Windows でふだんのデータを上書きしていた）**: Windows の Electron は `APPDATA` の環境変数で保存先を変えない（`app.getPath("userData")` は Windows の決まった場所から取る）。`electron-widget.mjs` は `APPDATA` を変えて一時フォルダに置いたつもりだったが、Windows ではふだんの `%APPDATA%\idea-board` に試験の付箋や設定を書いていた
     - 直し方: 起動の引数に `--user-data-dir=<一時フォルダ>` を渡す（Windows で userData がそこになることを確かめた）。起動直後に userData が一時フォルダか確かめ、違えば**何も書かずに止める**
     - 確かめ方: Windows で `electron-widget` と `widget` を流し、ふだんの `%APPDATA%\idea-board`（widget-config.json と Local Storage）が前後で同じ（更新時刻・大きさ・中身の指紋）ことを確かめた

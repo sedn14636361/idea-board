@@ -1866,15 +1866,28 @@ export default function IdeaBoard() {
       <>
         <div
           data-widgetbar
+          // 帯の印（⠿）以外のダブルクリックでも、ふつうの画面へ戻る。印の上は drag の場所なのでページに届かず、
+          // Windows はメインの WM_NCLBUTTONDBLCLK で受ける（7.0.1）
+          onDoubleClick={(e) => { if (!e.target.closest("button, [data-pinmenu], [data-widgetgrip]")) switchView("normal"); }}
           style={{
             height: 38, background: "#3E3A33", color: "#F6F2E9", display: "flex", alignItems: "center", gap: 8,
-            padding: "0 6px 0 10px", flexShrink: 0, position: "relative", zIndex: 100000,
-            WebkitAppRegion: "drag", userSelect: "none", WebkitUserSelect: "none",
+            padding: "0 6px 0 0", flexShrink: 0, position: "relative", zIndex: 100000,
+            userSelect: "none", WebkitUserSelect: "none",
           }}
         >
-          <svg aria-hidden="true" width="10" height="16" viewBox="0 0 10 16" style={{ flexShrink: 0 }}>
-            {[3, 8, 13].map((y) => [2, 8].map((x) => <circle key={x + "-" + y} cx={x} cy={y} r="1.4" fill="#8A857B" />))}
-          </svg>
+          {/* つかんでウィンドウを動かせるのは、この印だけ（ユーザー指定・7.0.1）。帯の高さいっぱい・左端から印の右 4px までをつかめる。
+              見た目は前と同じ位置（右の余白 4px は marginRight で打ち消す） */}
+          <div
+            data-widgetgrip
+            style={{
+              height: "100%", padding: "0 4px 0 10px", marginRight: -4, display: "flex", alignItems: "center",
+              flexShrink: 0, WebkitAppRegion: "drag",
+            }}
+          >
+            <svg aria-hidden="true" width="10" height="16" viewBox="0 0 10 16" style={{ display: "block" }}>
+              {[3, 8, 13].map((y) => [2, 8].map((x) => <circle key={x + "-" + y} cx={x} cy={y} r="1.4" fill="#8A857B" />))}
+            </svg>
+          </div>
           <span data-widgetname style={{ fontSize: 12, fontWeight: 700, flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
             {(project?.name || "プロジェクト") + " › " + (board?.title || "（無題）")}
           </span>
@@ -4853,7 +4866,7 @@ export default function IdeaBoard() {
         /* 入力例の文字（6.20.0）: 文字の色の 38%（Material Design の入力例と同じ濃さ）。地が暗い欄でも文字色に合わせて薄くなる */
         input::placeholder, textarea::placeholder { color: currentColor; opacity: .38 }
         button { font-family: inherit }
-        /* つかんで動かす帯（ウィジェットの帯）の中のボタン・入力欄だけ no-drag にする（7.0.1）。
+        /* ウィジェットの帯の中のボタン・入力欄だけ no-drag にする（7.0.1。つかめるのは帯の印 data-widgetgrip だけ）。
            盤面の物にも付けると、上へスクロールして帯の下に隠れた付箋のボタン・入力欄が、見えないまま帯に
            「つかめない穴」をあける（Electron は no-drag の場所を、はみ出しの切り取りを無視して数える） */
         [data-widgetbar] button, [data-widgetbar] input, [data-widgetbar] select, [data-widgetbar] textarea { -webkit-app-region: no-drag }
