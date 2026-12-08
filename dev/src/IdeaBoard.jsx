@@ -32,6 +32,21 @@ const backupKey = (id) => `idea-board-backups:${id}`; // 復元ポイント（�
 const BACKUP_MAX = 6;                       // 残す復元ポイントの数
 const BACKUP_INTERVAL_MS = 10 * 60 * 1000;  // これだけ間が空いたら新しい復元ポイントを作る
 
+// ウィジェット表示（7.0.0。デスクトップ版だけ）。?widget=1 で開いたウィンドウがウィジェット。
+// ?vx=&vy= は、開いたときに画面の左上に見せるボード座標（切り替える前に見ていた場所）
+const PAGE_Q = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+const IS_WIDGET = PAGE_Q.get("widget") === "1" && typeof window !== "undefined" && !!window.ideaboardBridge?.widgetSwitch;
+const START_VIEW = (() => {
+  const x = Number(PAGE_Q.get("vx")), y = Number(PAGE_Q.get("vy"));
+  return PAGE_Q.has("vx") && PAGE_Q.has("vy") && Number.isFinite(x) && Number.isFinite(y) ? { wx: x, wy: y } : null;
+})();
+const PIN_CHOICES = [
+  { key: "top", name: "最前面", sub: "ほかのウィンドウより常に上" },
+  { key: "desktop", name: "デスクトップ固定", sub: "壁紙のすぐ上。Win＋D でも消えない" },
+  { key: "none", name: "固定なし", sub: "ふつうのウィンドウと同じ重なり方" },
+];
+const WIDGET_NARROW = 360; // これより狭いウィジェットでは、帯のボタンを絵だけにする
+
 // 保存先の読み書き（アプリ版では localStorage に置き換わる）
 const storeGet = async (key) => localStorage.getItem(key);
 const storeSet = async (key, value) => {
@@ -338,6 +353,8 @@ export default function IdeaBoard() {
   const worldRef = useRef(null);     // 座標の原点 (0,0) の位置。画面の座標→ボードの座標の変換はこれを基準にする
   const noteEls = useRef({});
   const saveTimer = useRef(null);
+  const saveNowRef = useRef(null);   // 待たずに保存する（ウィジェットとの切り替えの前）
+  const savedZoomRef = useRef(1);    // 保存してある倍率。ウィジェットは 100% で見せ、保存にはこちらを書く
   const flashTimer = useRef(null);
   const gridRef = useRef(false);
   gridRef.current = gridMode;
@@ -465,7 +482,7 @@ export default function IdeaBoard() {
   const spanW = bounds.maxX - bounds.minX, spanH = bounds.maxY - bounds.minY;
   const originRef = useRef({ ox: 0, oy: 0 });
   originRef.current = { ox, oy };
-  const viewRef = useRef({ wx: 0, wy: 0 });  // 画面の左上に見えているボード座標
+  const viewRef = useRef(START_VIEW || { wx: 0, wy: 0 });  // 画面の左上に見えているボード座標
   const zoomAnchor = useRef(null);           // 拡大縮小で、指・マウスの下の場所を保つための目印
   // 画面の座標 → ボードの座標
   const toWorld = (clientX, clientY) => {
@@ -511,7 +528,8 @@ export default function IdeaBoard() {
 
       const applyCommon = (data) => {
         setGridMode(!!data.gridMode);
-        setZoom(data.zoom || 1);
+        savedZoomRef.current = data.zoom || 1;
+        if (!IS_WIDGET) setZoom(data.zoom || 1);
         setSimpleStyle(!!data.simpleStyle);
         if (typeof data.propMode === "boolean") setPropMode(data.propMode);
         if (data.settings) {
@@ -552,7 +570,7 @@ export default function IdeaBoard() {
               setProjects([p]);
               setCurrentProjectId(p.id);
             }
-            if (metas.length > 1) { setStartPick({ id: cur, from: "local" }); setStartOpen(true); }
+            if (metas.length > 1 && !IS_WIDGET) { setStartPick({ id: cur, from: "local" }); setStartOpen(true); }
           }
         } else {
           // 旧形式からの移行
@@ -581,7 +599,7 @@ export default function IdeaBoard() {
             setCurrentProjectId(
               data.currentProjectId && ps.some((p) => p.id === data.currentProjectId) ? data.currentProjectId : ps[0].id
             );
-            if (ps.length > 1) {
+            if (ps.length > 1 && !IS_WIDGET) {
               setStartPick({ id: data.currentProjectId || ps[0].id, from: "local" });
               setStartOpen(true);
             }
@@ -612,7 +630,7 @@ export default function IdeaBoard() {
   useEffect(() => {
     if (!loaded) return;
     clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(async () => {
+    const doSave = async () => {
       try {
         for (const p of projects) {
           const payload = JSON.stringify(p);
@@ -623,7 +641,7 @@ export default function IdeaBoard() {
         }
         const index = JSON.stringify({
           projects: allMetas,
-          currentProjectId, gridMode, zoom, simpleStyle, propMode, settings, zMax: zRef.current,
+          currentProjectId, gridMode, zoom: IS_WIDGET ? savedZoomRef.current : zoom, simpleStyle, propMode, settings, zMax: zRef.current,
         });
         if (savedIndexRef.current !== index) {
           await storeSet(INDEX_KEY, index);
@@ -634,7 +652,9 @@ export default function IdeaBoard() {
         setImgError("保存できませんでした。画像が多すぎる可能性があります（📁メニューからファイルへ保存してバックアップしてください）");
         setTimeout(() => setImgError(null), 6000);
       }
-    }, 800);
+    };
+    saveNowRef.current = doSave;
+    saveTimer.current = setTimeout(doSave, 800);
     return () => clearTimeout(saveTimer.current);
   }, [projects, currentProjectId, gridMode, zoom, simpleStyle, propMode, settings, loaded]);
 
@@ -1752,6 +1772,225 @@ export default function IdeaBoard() {
     }, 60000);
     return () => clearInterval(id);
   }, [bridge, syncInfo.available, syncInfo.device, currentProjectId, syncedIds]);
+
+  // ---- ウィジェット表示（7.0.0） ----
+  // ふつうの画面 ⇔ ウィジェットは、保存を済ませてからウィンドウを入れ替える（electron/main.cjs）
+  const canWidget = !!bridge?.widgetSwitch;
+  const [pinMode, setPinMode] = useState("top");
+  const [pinMenuOpen, setPinMenuOpen] = useState(false);
+  const [pinError, setPinError] = useState(null);
+  const [canDesktopPin, setCanDesktopPin] = useState(false);
+  const [winW, setWinW] = useState(typeof window !== "undefined" ? window.innerWidth : 1280);
+  const switchingRef = useRef(false);
+  const latestRef = useRef({});
+  latestRef.current = { pushProject, syncInfo, syncedIds, currentProjectId };
+  useEffect(() => {
+    if (!IS_WIDGET || !bridge?.widgetState) return;
+    bridge.widgetState().then((st) => {
+      if (!st) return;
+      if (st.pin) setPinMode(st.pin);
+      setCanDesktopPin(!!st.canDesktop);
+      setPinError(st.error || null);
+    }).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!IS_WIDGET) return;
+    const f = () => setWinW(window.innerWidth);
+    window.addEventListener("resize", f);
+    return () => window.removeEventListener("resize", f);
+  }, []);
+  // 入力欄から離れて（onBlur で確定する欄のため）、待っている保存と同期フォルダへの書き出しを済ませる
+  const flushBeforeLeave = async () => {
+    const a = document.activeElement;
+    if (a && a !== document.body && typeof a.blur === "function") a.blur();
+    await new Promise((r) => setTimeout(r, 60)); // 離れたぶんを描き直し、保存の関数が新しくなるのを待つ
+    clearTimeout(saveTimer.current);
+    await saveNowRef.current?.();
+    const l = latestRef.current;
+    if (bridge?.syncWrite && l.syncInfo?.available && l.syncedIds?.includes(l.currentProjectId)) {
+      try { await l.pushProject(l.currentProjectId); } catch (e) { /* 書けなくても切り替える（手元には保存済み） */ }
+    }
+  };
+  const switchView = async (kind) => {
+    if (!canWidget || switchingRef.current) return;
+    switchingRef.current = true;
+    setPinMenuOpen(false);
+    try {
+      await flushBeforeLeave();
+      const ok = await bridge.widgetSwitch(kind, { wx: viewRef.current.wx, wy: viewRef.current.wy });
+      if (!ok) switchingRef.current = false;
+    } catch (e) {
+      switchingRef.current = false;
+    }
+  };
+  const switchViewRef = useRef(switchView);
+  switchViewRef.current = switchView;
+  useEffect(() => {
+    if (!IS_WIDGET || !bridge?.onWidgetRequest) return;
+    return bridge.onWidgetRequest((kind) => switchViewRef.current(kind));
+  }, []);
+  const closeWidget = async () => {
+    if (switchingRef.current) return;
+    switchingRef.current = true;
+    try { await flushBeforeLeave(); } catch (e) { /* 手元の保存は済んでいる */ }
+    bridge?.widgetClose?.();
+  };
+  const choosePin = async (pin) => {
+    setPinMenuOpen(false);
+    try {
+      const r = await bridge.widgetPin(pin);
+      if (r?.pin) setPinMode(r.pin);
+      setPinError(r?.error || null);
+    } catch (e) { /* 変えられなければそのまま */ }
+  };
+  const PinIcon = ({ color }) => (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
+      <path d="M5 1.5h4l-.6 4 2.6 2.2H3l2.6-2.2Z M7 7.7V13" fill="none" stroke={color} strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+  const ExpandIcon = ({ color }) => (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
+      <path d="M8.5 1.5h4v4M12.5 1.5 8 6M5.5 12.5h-4v-4M1.5 12.5 6 8" fill="none" stroke={color} strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+  const renderWidgetBar = () => {
+    const narrow = winW < WIDGET_NARROW;
+    const pinName = PIN_CHOICES.find((c) => c.key === pinMode)?.name || "固定なし";
+    const choices = PIN_CHOICES.filter((c) => c.key !== "desktop" || canDesktopPin || pinMode === "desktop");
+    const noDrag = { WebkitAppRegion: "no-drag" };
+    const btn = {
+      ...noDrag, height: 28, display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
+      borderRadius: 6, fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0,
+    };
+    return (
+      <>
+        <div
+          data-widgetbar
+          // 帯の印（⠿）以外のダブルクリックでも、ふつうの画面へ戻る。印の上は drag の場所なのでページに届かず、
+          // Windows はメインの WM_NCLBUTTONDBLCLK で受ける（7.0.1）
+          onDoubleClick={(e) => { if (!e.target.closest("button, [data-pinmenu], [data-widgetgrip]")) switchView("normal"); }}
+          style={{
+            height: 38, background: "#3E3A33", color: "#F6F2E9", display: "flex", alignItems: "center", gap: 8,
+            padding: "0 6px 0 0", flexShrink: 0, position: "relative", zIndex: 100000,
+            userSelect: "none", WebkitUserSelect: "none",
+          }}
+        >
+          {/* つかんでウィンドウを動かせるのは、この印だけ（ユーザー指定・7.0.1）。帯の高さいっぱい・左端から印の右 4px までをつかめる。
+              見た目は前と同じ位置（右の余白 4px は marginRight で打ち消す） */}
+          <div
+            data-widgetgrip
+            style={{
+              height: "100%", padding: "0 4px 0 10px", marginRight: -4, display: "flex", alignItems: "center",
+              flexShrink: 0, WebkitAppRegion: "drag",
+            }}
+          >
+            <svg aria-hidden="true" width="10" height="16" viewBox="0 0 10 16" style={{ display: "block" }}>
+              {[3, 8, 13].map((y) => [2, 8].map((x) => <circle key={x + "-" + y} cx={x} cy={y} r="1.4" fill="#8A857B" />))}
+            </svg>
+          </div>
+          <span data-widgetname style={{ fontSize: 12, fontWeight: 700, flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {(project?.name || "プロジェクト") + " › " + (board?.title || "（無題）")}
+          </span>
+          <div data-pinmenu style={{ ...noDrag, position: "relative", flexShrink: 0 }}>
+            <button
+              data-pinbtn
+              onClick={() => setPinMenuOpen((v) => !v)}
+              title={"固定の仕方（いまは" + pinName + "）"}
+              aria-label={"固定の仕方（いまは" + pinName + "）"}
+              aria-expanded={pinMenuOpen}
+              style={{
+                ...btn, padding: narrow ? "0 7px" : "0 10px",
+                border: pinMenuOpen ? "1px solid #F6F2E9" : "1px solid #8A857B",
+                background: pinMenuOpen ? "#FFF0A0" : "#F6F2E9", color: "#3E3A33",
+              }}
+            >
+              <PinIcon color="#3E3A33" />
+              {!narrow && pinName}
+              <svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8">
+                <path d={pinMenuOpen ? "M1 5.5 4 2.5 7 5.5" : "M1 2.5 4 5.5 7 2.5"} fill="none" stroke="#3E3A33" strokeWidth="1.4" />
+              </svg>
+            </button>
+            {pinMenuOpen && (
+              <div
+                data-pinlist
+                style={{
+                  position: "absolute", top: "calc(100% + 4px)", right: 0, width: 260, maxWidth: "calc(100vw - 16px)",
+                  background: "#FFFDF6", borderRadius: 8, boxShadow: "0 6px 20px rgba(40,35,20,.35)", padding: 6,
+                  display: "flex", flexDirection: "column", gap: 2, color: "#3E3A33", zIndex: 100002,
+                }}
+              >
+                <div style={{ fontSize: 11, fontWeight: 700, color: "#6B665C", padding: "6px 10px 4px" }}>固定の仕方</div>
+                {choices.map((c) => (
+                  <button
+                    key={c.key}
+                    data-pin={c.key}
+                    aria-pressed={pinMode === c.key}
+                    onClick={() => choosePin(c.key)}
+                    style={{
+                      display: "flex", alignItems: "flex-start", gap: 10, textAlign: "left", border: "none", borderRadius: 6,
+                      background: pinMode === c.key ? "#F1ECDF" : "transparent", padding: "8px 10px",
+                      fontFamily: "inherit", color: "#3E3A33", cursor: "pointer",
+                    }}
+                  >
+                    <span style={{ width: 14, flexShrink: 0, marginTop: 2 }}>
+                      {pinMode === c.key && (
+                        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
+                          <path d="M2 7.5 5.5 11 12 3.5" fill="none" stroke="#3E3A33" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      )}
+                    </span>
+                    <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                      <span style={{ fontSize: 13, fontWeight: 700 }}>{c.name}</span>
+                      <span style={{ fontSize: 11.5, color: "#6B665C" }}>{c.sub}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button
+            data-widgetnormal
+            onClick={() => switchView("normal")}
+            title="ふつうの画面に戻す"
+            aria-label="ふつうの画面に戻す"
+            style={{ ...btn, padding: narrow ? "0 7px" : "0 10px", border: "1px solid #8A857B", background: "transparent", color: "#F6F2E9" }}
+          >
+            <ExpandIcon color="#F6F2E9" />
+            {!narrow && "ふつうの画面"}
+          </button>
+          <button
+            data-widgetclose
+            onClick={closeWidget}
+            title="閉じる"
+            aria-label="閉じる"
+            style={{ ...btn, width: 30, padding: 0, border: "none", background: "transparent" }}
+          >
+            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
+              <path d="M2 2l8 8M10 2l-8 8" stroke="#F6F2E9" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+        {pinError && (
+          <div
+            data-pinerror
+            style={{
+              display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", background: "#FFF0A0", color: "#3E3A33",
+              fontSize: 12, flexShrink: 0, position: "relative", zIndex: 99999,
+            }}
+          >
+            <span style={{ flex: 1, minWidth: 0 }}>{pinError}</span>
+            <button
+              onClick={() => setPinError(null)}
+              aria-label="閉じる"
+              style={{ border: "none", background: "transparent", cursor: "pointer", color: "#3E3A33", fontSize: 12, padding: "2px 4px" }}
+            >
+              ✕
+            </button>
+          </div>
+        )}
+      </>
+    );
+  };
 
   // ---- プロジェクト操作 ----
   const fileInputRef = useRef(null);
@@ -4613,6 +4852,7 @@ export default function IdeaBoard() {
         if (!e.target.closest("[data-edgemenu]")) setEdgeMenu(null);
         if (!e.target.closest("[data-tagpanel]")) { setTagPanelOpen(false); setTagPanelTag(null); }
         if (!e.target.closest("[data-projmenu]")) setProjMenuOpen(false);
+        if (!e.target.closest("[data-pinmenu]")) setPinMenuOpen(false);
       }}
     >
       <style>{`
@@ -4626,7 +4866,10 @@ export default function IdeaBoard() {
         /* 入力例の文字（6.20.0）: 文字の色の 38%（Material Design の入力例と同じ濃さ）。地が暗い欄でも文字色に合わせて薄くなる */
         input::placeholder, textarea::placeholder { color: currentColor; opacity: .38 }
         button { font-family: inherit }
-        button, input, select, textarea { -webkit-app-region: no-drag }
+        /* ウィジェットの帯の中のボタン・入力欄だけ no-drag にする（7.0.1。つかめるのは帯の印 data-widgetgrip だけ）。
+           盤面の物にも付けると、上へスクロールして帯の下に隠れた付箋のボタン・入力欄が、見えないまま帯に
+           「つかめない穴」をあける（Electron は no-drag の場所を、はみ出しの切り取りを無視して数える） */
+        [data-widgetbar] button, [data-widgetbar] input, [data-widgetbar] select, [data-widgetbar] textarea { -webkit-app-region: no-drag }
         .board-tabs::-webkit-scrollbar { height: 5px }
         .board-tabs::-webkit-scrollbar-thumb { background: #6B665C; border-radius: 3px }
         .btext .btext-tools, .btext .btext-resize { opacity: 0; transition: opacity .12s ease }
@@ -4645,6 +4888,8 @@ export default function IdeaBoard() {
         @media (hover: none) { .bimg .bimg-del, .bimg .bimg-rs { opacity: .9 } }
       `}</style>
 
+      {IS_WIDGET && renderWidgetBar()}
+      {!IS_WIDGET && (<>
       {/* ツールバー */}
       <div
         style={{
@@ -5272,6 +5517,23 @@ export default function IdeaBoard() {
           </span>
         )}
         <div style={{ flex: 1 }} />
+        {canWidget && (
+          <button
+            data-widgetbtn
+            onClick={() => switchView("widget")}
+            title="ウィジェットにする"
+            style={{
+              display: "flex", alignItems: "center", gap: 5, border: "1px solid #8A857B", borderRadius: 6,
+              background: "transparent", color: "#D8D3C8", fontSize: 12, padding: "4px 10px", cursor: "pointer", whiteSpace: "nowrap",
+            }}
+          >
+            <svg aria-hidden="true" width="13" height="13" viewBox="0 0 14 14">
+              <rect x="1" y="1" width="12" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+              <rect x="6.5" y="6.5" width="5" height="5" rx="1" fill="currentColor" />
+            </svg>
+            ウィジェット
+          </button>
+        )}
         <div data-sharemenu style={{ position: "relative" }}>
             <button
               onClick={() => setShareOpen((v) => !v)}
@@ -5618,6 +5880,8 @@ export default function IdeaBoard() {
           ＋
         </button>
       </div>
+
+      </>)}
 
       {/* リストとボードを横並びに表示 */}
       <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
