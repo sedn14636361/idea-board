@@ -120,7 +120,7 @@
 - クラウド設定の保存: loadCloudConf/saveCloudConf に加えて loadCloudDraft/saveCloudDraft（入力途中の控え）を用意。**読み込みは他の初期化処理と分けた独立の useEffect** で行う（まとめて読むと、途中で例外が出たときに設定だけ復元されない事故になる）。saveCloudConf は保存可否を返し、失敗時はその旨を画面に出す
 - 注意: Safari で開いた場合とホーム画面アプリとして開いた場合で、保存先が別になることがある。設定は開き方ごとに1回ずつ必要になる場合がある（「設定をコピー」「設定を貼り付け」で移せる）
 - スマホ版の「まとめ先」(AREAS_KEY): 付箋ごとに指定できる区分。名前と色を持ち、送信時に area / areaColor として渡す。PC側の placeIncoming は **area を最優先**（無ければタグのカテゴリ）でグループ化し、その色で領域(zone)を作る
-- 版管理: src/version.js の APP_VERSION と package.json の version を**必ず両方**更新し、CHANGELOG.md に1行足す。**そのあと `npm run single` で一番上の IdeaBoard.html を作り直す**（古いままだと `npm run check` が止める）。README の版表示も合わせる。現在 7.0.0。設定画面（PC）と⚙（スマホ）に表示される
+- 版管理: src/version.js の APP_VERSION と package.json の version を**必ず両方**更新し、CHANGELOG.md に1行足す。**そのあと `npm run single` で一番上の IdeaBoard.html を作り直す**（古いままだと `npm run check` が止める）。README の版表示も合わせる。現在 7.0.1。設定画面（PC）と⚙（スマホ）に表示される
 - スマホ版の一覧: チェックで選択 → 共有・CSV出力・削除・PCへ送信は「選んだものだけ」（未選択なら全部）。↑↓で並び替えでき、**その順番のままPCに取り込まれる**（items は上から古い順で保持し、追加は末尾に足す）
 - スマホ版の「データでコピー」は廃止し CSV 出力に置き換え（BOM付き・引用符エスケープ。navigator.share のファイル共有を優先、不可ならダウンロード、それも不可ならコピー）
 - **ホーム画面アプリ（standalone）ではクラウド同期を出さない**: iOSのPWAは設定を保持できないことがあるため。判定は display-mode:standalone / navigator.standalone。CSVや共有での受け渡しを案内する
@@ -330,6 +330,17 @@
   - 「新しい版があることを知らせて、押したら読み込み直す」は web.dev / Workbox が勧める一般的な形
 - 変更箇所のスクリーンショットを報告に添える決まりを追加（上の「設定画面」の節）。`mobile-update.mjs` のサーバーと「次の版」作りは `pages.mjs` に切り出した
 - 試験: 実ブラウザ `mobile-update.mjs`（GitHub Pages と同じ max-age=600 で返すサーバー。今の dist から版の文字とファイル名だけ変えた「次の版」を作って公開し直し、開き直さずに知らせが出る・直している間は出ない・切り替えで新しい版になり書きかけが残る・切り替え後に電波なしで開ける、を確認）。**6.4.0 の build にかけると知らせが出ず NG になる**ことも確認
+
+## 7.0.1 での変更
+- **ウィジェットの帯をつかんでも動かせないことがあった**（ユーザーの報告。Windows の実機で再現）
+  - 原因: 全体の CSS `button, input, select, textarea { -webkit-app-region: no-drag }` が盤面の付箋にも効いていた。Electron（Chromium）は no-drag の場所を **はみ出しの切り取り（overflow）を無視して**数えるので、盤面を下や右へスクロールして帯の下に隠れた付箋の入力欄・ボタンが、見えないまま帯に「つかめない穴」をあけていた。付箋が多いと帯のほとんどが穴になる
+  - 直し方: no-drag は `[data-widgetbar]` の中のボタン・入力欄だけにした。盤面の物は app-region を持たない（drag の場所に重ならないので no-drag は要らない）。**盤面の物に no-drag を付け直さないこと**
+  - 確かめ方: 本物の Electron で、付箋を 49 枚並べて盤面をスクロールし、帯の上の点に `WM_NCHITTEST`（0x84）を送って HTCAPTION（2）かを数えた。帯の左 60% の 48 点のうち、直す前は 46 点がつかめず、直したあとは 0 点。右のボタンの上だけが HTCLIENT（1）
+  - 試験: e2e `widget` に「盤面の入力欄・ボタンが no-drag でない」「帯のボタンはどれも no-drag」を足した。7.0.0 の build では NG になることを確かめた
+  - **試験の保存先（Windows でふだんのデータを上書きしていた）**: Windows の Electron は `APPDATA` の環境変数で保存先を変えない（`app.getPath("userData")` は Windows の決まった場所から取る）。`electron-widget.mjs` は `APPDATA` を変えて一時フォルダに置いたつもりだったが、Windows ではふだんの `%APPDATA%\idea-board` に試験の付箋や設定を書いていた
+    - 直し方: 起動の引数に `--user-data-dir=<一時フォルダ>` を渡す（Windows で userData がそこになることを確かめた）。起動直後に userData が一時フォルダか確かめ、違えば**何も書かずに止める**
+    - 確かめ方: Windows で `electron-widget` と `widget` を流し、ふだんの `%APPDATA%\idea-board`（widget-config.json と Local Storage）が前後で同じ（更新時刻・大きさ・中身の指紋）ことを確かめた
+    - 本物の Electron を自分で動かして調べるときも、`--user-data-dir` を必ず付けること
 
 ## 7.0.0 での変更
 - **ウィジェット表示**（ユーザー要望「常に Windows のデスクトップ上に表示させたい。ウィジェット的に」。表示方式は「最前面とデスクトップ固定の切り替え」、中身は「今のボードを原寸で。ウィンドウの大きさは自由」、ウィジェットからふつうの画面へ戻れること、をユーザーが選択。見た目の案はデザインのキャンバスで先に合意）

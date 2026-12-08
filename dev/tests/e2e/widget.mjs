@@ -87,6 +87,12 @@ const START = "開くプロジェクトを選んでください";
     getComputedStyle(document.querySelector("[data-widgetbar]")).webkitAppRegion || getComputedStyle(document.querySelector("[data-widgetbar]")).getPropertyValue("-webkit-app-region"),
     getComputedStyle(document.querySelector("[data-widgetnormal]")).getPropertyValue("-webkit-app-region"),
   ]), ["drag", "no-drag"]);
+  // 7.0.1: 盤面の入力欄・ボタンには no-drag を付けない。付けると、帯の下へスクロールして隠れた付箋が
+  // 見えないまま帯に「つかめない穴」をあけ、ウィンドウを動かせなくなる（Electron は切り取りを無視して数える）
+  const region = (sel) => pg.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => getComputedStyle(e).getPropertyValue("-webkit-app-region")), sel);
+  eq("1) 盤面の入力欄・ボタンは no-drag にしない（帯に穴をあけない）",
+    [...new Set([...(await region('[data-note] textarea')), ...(await region('[data-note] input')), ...(await region('[data-note] button'))])].filter((v) => v === "no-drag"), []);
+  eq("1) 帯のボタンはどれも no-drag のまま", [...new Set(await region("[data-widgetbar] button"))], ["no-drag"]);
 
   // 書いたら保存されるが、倍率は 60% のまま
   await pg.locator('[data-note="n1"] textarea').first().fill("一 書き足した");

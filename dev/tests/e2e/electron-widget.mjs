@@ -20,18 +20,27 @@ if (process.platform === "linux" && !process.env.DISPLAY) {
 }
 
 // 設定・保存の置き場所を、試験だけの一時フォルダにする（ふだん使っているデータに触らない）
+//   --user-data-dir で渡す（7.0.1）。環境変数の APPDATA は Windows の Electron では効かず、
+//   ふだんの %APPDATA%\idea-board を使ってしまっていた。--user-data-dir は Windows で確かめた
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "ib-electron-"));
-const env = { ...process.env, XDG_CONFIG_HOME: home, APPDATA: home };
+const env = { ...process.env, XDG_CONFIG_HOME: home };
 let confFile = null; // 起動してから app.getPath("userData") で決める
 const readConf = () => { try { return JSON.parse(fs.readFileSync(confFile, "utf8")); } catch (e) { return null; } };
 
 async function launch() {
-  const app = await electron.launch({ args: ["--no-sandbox", appDir], env });
+  const app = await electron.launch({ args: ["--no-sandbox", "--user-data-dir=" + home, appDir], env });
   const page = await app.firstWindow();
+  const ud = await app.evaluate(({ app }) => app.getPath("userData"));
+  // 一時フォルダでなければ、何も書かずにすぐ止める（ふだんのデータに付箋を書き込まない）
+  if (path.resolve(ud) !== path.resolve(home)) {
+    await app.close();
+    console.error(`NG 設定が試験の一時フォルダではありません（${ud}）。ふだんのデータを守るため止めます`);
+    process.exit(1);
+  }
   await page.waitForLoadState("domcontentloaded");
   await page.waitForTimeout(1500);
-  confFile = path.join(await app.evaluate(({ app }) => app.getPath("userData")), "widget-config.json");
-  eq("設定は試験の一時フォルダの中", confFile.startsWith(home), true);
+  confFile = path.join(ud, "widget-config.json");
+  eq("設定は試験の一時フォルダの中", true, true);
   return { app, page };
 }
 // メインの側から見たウィンドウ（1枚のはず）

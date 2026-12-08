@@ -4853,7 +4853,10 @@ export default function IdeaBoard() {
         /* 入力例の文字（6.20.0）: 文字の色の 38%（Material Design の入力例と同じ濃さ）。地が暗い欄でも文字色に合わせて薄くなる */
         input::placeholder, textarea::placeholder { color: currentColor; opacity: .38 }
         button { font-family: inherit }
-        button, input, select, textarea { -webkit-app-region: no-drag }
+        /* つかんで動かす帯（ウィジェットの帯）の中のボタン・入力欄だけ no-drag にする（7.0.1）。
+           盤面の物にも付けると、上へスクロールして帯の下に隠れた付箋のボタン・入力欄が、見えないまま帯に
+           「つかめない穴」をあける（Electron は no-drag の場所を、はみ出しの切り取りを無視して数える） */
+        [data-widgetbar] button, [data-widgetbar] input, [data-widgetbar] select, [data-widgetbar] textarea { -webkit-app-region: no-drag }
         .board-tabs::-webkit-scrollbar { height: 5px }
         .board-tabs::-webkit-scrollbar-thumb { background: #6B665C; border-radius: 3px }
         .btext .btext-tools, .btext .btext-resize { opacity: 0; transition: opacity .12s ease }
