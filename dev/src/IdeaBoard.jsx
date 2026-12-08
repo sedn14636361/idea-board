@@ -32,7 +32,7 @@ const backupKey = (id) => `idea-board-backups:${id}`; // 復元ポイント（�
 const BACKUP_MAX = 6;                       // 残す復元ポイントの数
 const BACKUP_INTERVAL_MS = 10 * 60 * 1000;  // これだけ間が空いたら新しい復元ポイントを作る
 
-// ウィジェット表示（6.29.0。デスクトップ版だけ）。?widget=1 で開いたウィンドウがウィジェット。
+// ウィジェット表示（7.0.0。デスクトップ版だけ）。?widget=1 で開いたウィンドウがウィジェット。
 // ?vx=&vy= は、開いたときに画面の左上に見せるボード座標（切り替える前に見ていた場所）
 const PAGE_Q = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
 const IS_WIDGET = PAGE_Q.get("widget") === "1" && typeof window !== "undefined" && !!window.ideaboardBridge?.widgetSwitch;
@@ -1773,7 +1773,7 @@ export default function IdeaBoard() {
     return () => clearInterval(id);
   }, [bridge, syncInfo.available, syncInfo.device, currentProjectId, syncedIds]);
 
-  // ---- ウィジェット表示（6.29.0） ----
+  // ---- ウィジェット表示（7.0.0） ----
   // ふつうの画面 ⇔ ウィジェットは、保存を済ませてからウィンドウを入れ替える（electron/main.cjs）
   const canWidget = !!bridge?.widgetSwitch;
   const [pinMode, setPinMode] = useState("top");

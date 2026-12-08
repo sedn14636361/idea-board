@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld("ideaboardBridge", {
   syncRead: (id) => ipcRenderer.invoke("sync:read", id),
   syncWrite: (id, project, baseMtime) => ipcRenderer.invoke("sync:write", id, project, baseMtime),
   syncRemove: (id) => ipcRenderer.invoke("sync:remove", id),
-  // ウィジェット表示（6.29.0）
+  // ウィジェット表示（7.0.0）
   widgetState: () => ipcRenderer.invoke("widget:state"),
   widgetSwitch: (kind, view) => ipcRenderer.invoke("widget:switch", kind, view),
   widgetPin: (pin) => ipcRenderer.invoke("widget:pin", pin),

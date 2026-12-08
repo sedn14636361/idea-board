@@ -1,4 +1,4 @@
-// ウィジェット表示の設定（electron/widget.cjs。6.29.0）
+// ウィジェット表示の設定（electron/widget.cjs。7.0.0）
 // 位置の直し方・壊れた設定・固定の仕方（Windows 以外で）
 import { createRequire } from "module";
 import fs from "fs";

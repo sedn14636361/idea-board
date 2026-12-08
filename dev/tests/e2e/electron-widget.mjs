@@ -1,4 +1,4 @@
-// ウィジェット表示（6.29.0）を、本物の Electron で確かめる（electron/main.cjs・widget.cjs・preload.cjs）
+// ウィジェット表示（7.0.0）を、本物の Electron で確かめる（electron/main.cjs・widget.cjs・preload.cjs）
 //   ウィンドウの入れ替え（いつも1枚）・枠なし・最前面・位置と大きさと固定の仕方を覚える・閉じても次はウィジェットで開く・書いた内容が引き継がれる
 //   Windows で流したときだけ、デスクトップ固定も確かめる（ほかの機種には無い）
 //   画面の無い Linux では xvfb-run の中で流す（npm run test:e2e は画面が無ければこの試験を飛ばす）

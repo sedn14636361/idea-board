@@ -5,7 +5,7 @@ const widget = require("./widget.cjs");
 
 const isMac = process.platform === "darwin";
 
-// ---- ウィジェット表示（6.29.0） ----
+// ---- ウィジェット表示（7.0.0） ----
 // 開いているウィンドウは常に1枚。ふつうの画面とウィジェットを切り替えるときは、今のウィンドウを閉じてから
 // もう一方を開く（開いたウィンドウの枠は後から消せないため。2枚を同時に開かないので、同じ保存先を2か所から書かない）
 const confFile = () => path.join(app.getPath("userData"), "widget-config.json");
